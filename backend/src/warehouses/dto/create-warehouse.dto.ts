@@ -20,13 +20,8 @@ export class CreateWarehouseDto {
   location: string;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   capacity: number;
-
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  currentLoad: number;
 
   @IsString()
   @IsNotEmpty()

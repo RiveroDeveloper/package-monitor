@@ -1,5 +1,10 @@
 // External imports
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -38,13 +43,36 @@ export class WarehousesService {
     id: string,
     updateWarehouseDto: UpdateWarehouseDto,
   ): Promise<Warehouse> {
-    await this.findById(id);
-    await this.warehousesRepository.update(id, updateWarehouseDto);
-    return await this.findById(id);
+    const warehouse = await this.findById(id);
+    Object.assign(warehouse, updateWarehouseDto);
+    if (warehouse.currentLoad > warehouse.capacity) {
+      throw new BadRequestException(
+        `There are ${warehouse.currentLoad} packages in ${warehouse.name}`,
+      );
+    }
+    return await this.warehousesRepository.save(warehouse);
   }
 
   async remove(id: string): Promise<void> {
-    await this.findById(id);
+    const warehouse = await this.warehousesRepository.findOne({
+      where: { id },
+      relations: {
+        packages: true,
+        fromWarehouseLogs: true,
+        toWarehouseLogs: true,
+      },
+    });
+    if (!warehouse) throw new NotFoundException(`Warehouse #${id} not found`);
+    if (
+      warehouse.packages.length +
+        warehouse.fromWarehouseLogs.length +
+        warehouse.toWarehouseLogs.length >
+      0
+    ) {
+      throw new ConflictException(
+        `${warehouse.name} is part of the history of some packages`,
+      );
+    }
     await this.warehousesRepository.delete(id);
   }
 }
