@@ -9,15 +9,16 @@ import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 
 // Internal imports
+import { DEMO_USER_EMAIL, DEMO_USER_ID } from '../demo/demo-data';
 import type { JWTPayloadInterface } from '../interfaces/auth/JWTPayloadInterface';
 
 const AUTH_DISABLED = (process.env.AUTH_DISABLED ?? 'false') === 'true';
 
-// Demo user injected when auth is disabled so protected routes (including
+// The row is created by seedDemoData. Injected when auth is disabled so protected routes (including
 // admin-only ones) remain accessible for portfolio visitors.
 const DEMO_USER: JWTPayloadInterface = {
-  sub: 'demo-user',
-  email: 'demo@packtrack.local',
+  sub: DEMO_USER_ID,
+  email: DEMO_USER_EMAIL,
   role: 'Admin',
 };
 
