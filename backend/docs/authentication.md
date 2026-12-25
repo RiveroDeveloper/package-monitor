@@ -139,24 +139,24 @@ sequenceDiagram
 | `/api/auth/login` | POST | Yes | Yes | Yes | |
 | `/api/auth/profile` | GET | No | Yes | Yes | Returns the authenticated user |
 | `/api/users` | GET | No | No | Yes | List all users |
-| `/api/users/:id` | GET | No | Yes | Yes | Any authenticated user can fetch any user |
-| `/api/users/:id` | PATCH | No | No | Yes | Edit user (incl. role promotion) |
-| `/api/users/:id` | DELETE | No | No | Yes | |
+| `/api/users/:id` | GET | No | Yes | Yes | Your own account; Admin can fetch any |
+| `/api/users/:id` | PATCH | No | No | Yes | Edit user (incl. role promotion). You cannot change your own role |
+| `/api/users/:id` | DELETE | No | No | Yes | Not yourself, nor a user who still owns packages |
 | `/api/warehouses` | GET | No | Yes | Yes | |
 | `/api/warehouses/:id` | GET | No | Yes | Yes | |
 | `/api/warehouses` | POST | No | No | Yes | Create warehouse |
 | `/api/warehouses/:id` | PATCH | No | No | Yes | |
-| `/api/warehouses/:id` | DELETE | No | No | Yes | |
-| `/api/packages` | GET | No | Yes | Yes | Returns all (frontend filters by owner if needed) |
-| `/api/packages/:id` | GET | No | Yes | Yes | |
-| `/api/packages` | POST | No | Yes | Yes | Any user can create |
-| `/api/packages/:id` | PATCH | No | Yes | Yes | |
-| `/api/packages/:id` | DELETE | No | Yes | Yes | |
-| `/api/package-logs` | GET | No | Yes | Yes | |
+| `/api/warehouses/:id` | DELETE | No | No | Yes | Not while packages or their history use it |
+| `/api/packages` | GET | No | Yes | Yes | Your own; Admin gets all |
+| `/api/packages/:id` | GET | No | Yes | Yes | Someone else's answers 404 |
+| `/api/packages` | POST | No | Yes | Yes | A User always owns what they create |
+| `/api/packages/:id` | PATCH | No | Yes | Yes | Only the owner or an Admin |
+| `/api/packages/:id` | DELETE | No | Yes | Yes | Only the owner or an Admin |
+| `/api/package-logs` | GET | No | Yes | Yes | Logs of your packages; Admin gets all |
 | `/api/package-logs/:id` | GET | No | Yes | Yes | |
 | `/api/package-logs/by-package/:packageId` | GET | No | Yes | Yes | Timeline for a single package |
-| `/api/package-logs` | POST | No | Yes | Yes | Rejects `from === to` with 400 |
-| `/api/package-logs/:id` | PATCH | No | Yes | Yes | Re-validates the warehouse pair |
+| `/api/package-logs` | POST | No | Yes | Yes | Also moves the package. Rejects a move that changes nothing with 400 |
+| `/api/package-logs/:id` | PATCH | No | Yes | Yes | Corrects the record only; the package does not move |
 | `/api/package-logs/:id` | DELETE | No | Yes | Yes | |
 
 ## Default admin account
@@ -226,7 +226,7 @@ The promoted user must **log out and log in again** so their new JWT carries `ro
 }
 ```
 
-The signing secret lives in `src/auth/constants.ts` as `jwtConstants.secret`. For a production-grade build it should be moved to `process.env.JWT_SECRET` and rotated periodically — left in code for this delivery to match the reference team's pattern and keep setup zero-config.
+The signing secret is read from `JWT_SECRET`. Without it the API uses a value that is public in this repository, which is only acceptable on your own machine: anyone who knows the secret can sign admin tokens.
 
 ## Password hashing
 

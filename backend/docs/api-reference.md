@@ -141,13 +141,14 @@ curl http://localhost:3000/api/users -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 ### GET `/api/users/:id`
-Auth required. Returns the user with the given UUID.
+Auth required. Returns the user with the given UUID: your own account, or any if you are an Admin.
 
 **Errors**
+- `403` — it is someone else's account
 - `404` — `User <id> not found`
 
 ### PATCH `/api/users/:id`
-**Admin** only. Updates a user's fields. Body is `Partial<CreateUserDto>` — any subset of `name`, `email`, `password`, `role`, `avatarUrl`.
+**Admin** only. Updates a user's fields. Body is `Partial<CreateUserDto>` — any subset of `name`, `email`, `password`, `role`, `avatarUrl`. Changing your own role, or demoting the last admin, answers `409`.
 
 ```bash
 curl -X PATCH http://localhost:3000/api/users/$USER_ID \
@@ -160,6 +161,7 @@ curl -X PATCH http://localhost:3000/api/users/$USER_ID \
 **Admin** only. Removes the user.
 
 **Errors**
+- `409` — it is your own account, the last admin, or the user still owns packages
 - `404` — user doesn't exist
 
 ---
@@ -184,7 +186,6 @@ Auth required.
   "name": "Hub North",
   "location": "Bogota",
   "capacity": 1000,
-  "currentLoad": 0,
   "managerName": "Alex",
   "imageUrl": "https://..."
 }
@@ -193,7 +194,7 @@ Auth required.
 **Validation**
 - `name` / `location` / `managerName`: non-empty, max 255
 - `capacity`: integer ≥ 0
-- `currentLoad`: integer ≥ 0 (optional, defaults to 0)
+- `currentLoad` is not accepted: it is always the number of packages standing in the warehouse
 - `imageUrl`: optional string
 
 ```bash
@@ -204,17 +205,17 @@ curl -X POST http://localhost:3000/api/warehouses \
 ```
 
 ### PATCH `/api/warehouses/:id`
-**Admin** only. `Partial<CreateWarehouseDto>`.
+**Admin** only. `Partial<CreateWarehouseDto>`. `capacity` cannot go below the packages it holds (`400`).
 
 ### DELETE `/api/warehouses/:id`
-**Admin** only.
+**Admin** only. Answers `409` while packages, or their history, use the warehouse.
 
 ---
 
 ## Packages
 
 ### GET `/api/packages`
-Auth required. Returns every package with `user` and `warehouse` eager-loaded.
+Auth required. Returns your packages (every package if you are an Admin) with `user` and `warehouse` eager-loaded.
 
 ```json
 [
@@ -235,7 +236,7 @@ Auth required. Returns every package with `user` and `warehouse` eager-loaded.
 Auth required.
 
 **Errors**
-- `404` — `Package <id> not found`
+- `404` — `Package <id> not found`, also when it belongs to someone else
 
 ### POST `/api/packages`
 Auth required.
@@ -255,20 +256,22 @@ Auth required.
 - `description`: non-empty, max 500
 - `status`: must be one of `Pending`, `In Transit`, `Delivered`, `Exception`, `At Warehouse`
 - `price`: number ≥ 0, max 2 decimals
-- `userId` / `warehouseId`: must be valid UUIDs of existing rows (otherwise `404`)
+- `userId` / `warehouseId`: must be valid UUIDs of existing rows (otherwise `404`). A User always becomes the owner, whatever `userId` says
+
+**Effects**: a package starts `Pending` or `At Warehouse` (`409` otherwise). It writes the first event of the history and, unless the package is `In Transit` or `Delivered`, takes a slot in the warehouse (`409` if it is full).
 
 ### PATCH `/api/packages/:id`
-Auth required. `Partial<CreatePackageDto>`. Reassigns `user` and `warehouse` if their IDs are sent.
+Auth required. `Partial<CreatePackageDto>`. Only an Admin can change the owner. Changing `status` or `warehouseId` is a move, with the same rules as [recording one](#post-apipackage-logs): it writes the history and updates the load of both warehouses.
 
 ### DELETE `/api/packages/:id`
-Auth required. Cascades — all related `package_log` rows go with it.
+Auth required. Its history goes with it and its slot is freed.
 
 ---
 
 ## Package Logs
 
 ### GET `/api/package-logs`
-Auth required. Returns every log with all three relations (`package`, `fromWarehouse`, `toWarehouse`) eager-loaded — and `package.user`, `package.warehouse` further nested.
+Auth required. Returns the logs of your packages (all if you are an Admin), newest first, with all three relations (`package`, `fromWarehouse`, `toWarehouse`) eager-loaded — and `package.user`, `package.warehouse` further nested.
 
 ### GET `/api/package-logs/by-package/:packageId`
 Auth required. Returns only the logs for the given package (validates the package exists first; `404` if not).
@@ -282,7 +285,7 @@ curl "http://localhost:3000/api/package-logs/by-package/$PKG_ID" \
 Auth required.
 
 ### POST `/api/package-logs`
-Auth required.
+Auth required. Records a move **and applies it**: status, warehouse, load and history change in one transaction.
 
 **Body**
 ```json
@@ -290,7 +293,7 @@ Auth required.
   "packageId": "c7a683d5-79b9-410f-9b6f-8948e690a538",
   "fromWarehouseId": "a83ea5d2-e6c3-45ab-b206-f90a53cc639f",
   "toWarehouseId": "63b8d915-c5ea-46ef-a0a7-1b4f995c27df",
-  "previousStatus": "Pending",
+  "previousStatus": "At Warehouse",
   "newStatus": "In Transit",
   "description": "Picked up from origin"
 }
@@ -300,10 +303,23 @@ Auth required.
 - All three IDs must be valid UUID v4 strings of existing rows
 - `previousStatus` / `newStatus`: optional, must be one of the five `PackageStatus` values
 - `description`: optional, max 500
-- **`fromWarehouseId !== toWarehouseId`** — the API rejects same-warehouse transfers with `400`
+- The warehouse or the status must change; otherwise `400`
+
+**The way of a package** (anything else answers `409`)
+
+| From | To |
+|---|---|
+| `Pending` | `At Warehouse` |
+| `At Warehouse` | `In Transit`, `Exception` |
+| `Exception` | `At Warehouse` |
+| `In Transit` | `Delivered` |
+| `Delivered` | `In Transit` (a delivery marked by mistake) |
+
+- `toWarehouseId` is the city it goes to. It only changes when the package goes `In Transit`; the same one is a local delivery
+- `409` if `fromWarehouseId` or `previousStatus` no longer match the package: somebody moved it first
 
 ### PATCH `/api/package-logs/:id`
-Auth required. `Partial<CreatePackageLogDto>`. The `from !== to` rule is re-validated against the resulting state (combining the old values with the new ones).
+Auth required. `Partial<CreatePackageLogDto>`. Corrects what was written; it does not move the package.
 
 ### DELETE `/api/package-logs/:id`
 Auth required.
@@ -354,8 +370,9 @@ curl -s "http://localhost:3000/api/package-logs/by-package/$PKG" \
 
 | Status | When |
 |---|---|
-| `400` | Validation failure, unknown payload field, `from === to` on package logs |
+| `400` | Validation failure, unknown payload field, a move that changes nothing |
 | `401` | Missing/invalid/expired bearer token, wrong credentials |
 | `403` | Endpoint requires `Admin` and the JWT carries `User` |
+| `409` | Warehouse full, or the record is still in use |
 | `404` | Resource ID not found (User, Warehouse, Package, PackageLog) |
 | `500` | Unhandled exception — check `npm run start:dev` logs |

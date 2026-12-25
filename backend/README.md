@@ -76,7 +76,7 @@ cp .env.example .env
 npm run start:dev
 ```
 
-`.env` is gitignored; `.env.example` is committed. The JWT signing secret lives in `src/auth/constants.ts` (not in env).
+`.env` is gitignored; `.env.example` is committed. Set `JWT_SECRET` in any real deployment. `AUTH_DISABLED=true` turns the API into an open demo, and `SEED_DEMO=true` fills an empty database with sample data.
 
 ## Database (SQLite)
 
