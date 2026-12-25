@@ -13,6 +13,7 @@ import { PackageLog } from './entities/package-log.entity';
 import { PackagesService } from '../packages/packages.service';
 import { UpdatePackageLogDto } from './dto/update-package-log.dto';
 import { WarehousesService } from '../warehouses/warehouses.service';
+import type { JWTPayloadInterface } from '../interfaces/auth/JWTPayloadInterface';
 
 @Injectable()
 export class PackageLogsService {
@@ -23,96 +24,112 @@ export class PackageLogsService {
     private readonly warehousesService: WarehousesService,
   ) {}
 
-  async create(createPackageLogDto: CreatePackageLogDto): Promise<PackageLog> {
+  /** Registering an event also moves the package: its status and warehouse follow the history. */
+  async create(
+    createPackageLogDto: CreatePackageLogDto,
+    requester: JWTPayloadInterface,
+  ): Promise<PackageLog> {
     const { packageId, fromWarehouseId, toWarehouseId, ...logData } =
       createPackageLogDto;
 
-    if (fromWarehouseId === toWarehouseId) {
+    const packageEntity = await this.packagesService.findById(
+      packageId,
+      requester,
+    );
+    const status = logData.newStatus ?? packageEntity.status;
+
+    if (
+      fromWarehouseId === toWarehouseId &&
+      status === (logData.previousStatus ?? packageEntity.status)
+    ) {
       throw new BadRequestException(
-        'fromWarehouseId and toWarehouseId must be different',
+        'An event must change the status or the warehouse',
       );
     }
 
-    const packageEntity = await this.packagesService.findById(packageId);
-    const fromWarehouse =
-      await this.warehousesService.findById(fromWarehouseId);
-    const toWarehouse = await this.warehousesService.findById(toWarehouseId);
-
-    const log = this.packageLogsRepository.create({
-      ...logData,
-      package: packageEntity,
-      fromWarehouse,
-      toWarehouse,
+    return await this.packagesService.registerMove(packageEntity, {
+      status,
+      previousStatus: logData.previousStatus,
+      description: logData.description,
+      fromWarehouse: await this.warehousesService.findById(fromWarehouseId),
+      toWarehouse: await this.warehousesService.findById(toWarehouseId),
     });
-
-    return await this.packageLogsRepository.save(log);
   }
 
-  async findAll(): Promise<PackageLog[]> {
-    return await this.packageLogsRepository.find();
+  async findAll(requester: JWTPayloadInterface): Promise<PackageLog[]> {
+    return await this.packageLogsRepository.find({
+      where:
+        requester.role === 'Admin'
+          ? {}
+          : { package: { user: { id: requester.sub } } },
+      order: { timestamp: 'DESC' },
+    });
   }
 
-  async findById(id: string): Promise<PackageLog> {
+  async findById(
+    id: string,
+    requester: JWTPayloadInterface,
+  ): Promise<PackageLog> {
     const log = await this.packageLogsRepository.findOneBy({ id });
 
-    if (!log) {
+    if (
+      !log ||
+      (requester.role !== 'Admin' && log.package.user.id !== requester.sub)
+    ) {
       throw new NotFoundException(`PackageLog ${id} not found`);
     }
 
     return log;
   }
 
-  async findByPackageId(packageId: string): Promise<PackageLog[]> {
-    await this.packagesService.findById(packageId);
+  async findByPackageId(
+    packageId: string,
+    requester: JWTPayloadInterface,
+  ): Promise<PackageLog[]> {
+    await this.packagesService.findById(packageId, requester);
 
     return await this.packageLogsRepository.find({
       where: { package: { id: packageId } },
+      order: { timestamp: 'DESC' },
     });
   }
 
+  /** Corrects what was written down; the package itself does not move. */
   async update(
     id: string,
     updatePackageLogDto: UpdatePackageLogDto,
+    requester: JWTPayloadInterface,
   ): Promise<PackageLog> {
     const { packageId, fromWarehouseId, toWarehouseId, ...logData } =
       updatePackageLogDto;
 
-    const log = await this.packageLogsRepository.preload({
-      id,
-      ...logData,
-    });
-
-    if (!log) {
-      throw new NotFoundException(`PackageLog ${id} not found`);
-    }
-
-    const nextFromId = fromWarehouseId ?? log.fromWarehouse.id;
-    const nextToId = toWarehouseId ?? log.toWarehouse.id;
-
-    if (nextFromId === nextToId) {
-      throw new BadRequestException(
-        'fromWarehouseId and toWarehouseId must be different',
-      );
-    }
+    const log = await this.findById(id, requester);
+    Object.assign(log, logData);
 
     if (packageId) {
-      log.package = await this.packagesService.findById(packageId);
+      log.package = await this.packagesService.findById(packageId, requester);
     }
-
     if (fromWarehouseId) {
       log.fromWarehouse =
         await this.warehousesService.findById(fromWarehouseId);
     }
-
     if (toWarehouseId) {
       log.toWarehouse = await this.warehousesService.findById(toWarehouseId);
+    }
+    if (
+      log.fromWarehouse.id === log.toWarehouse.id &&
+      log.previousStatus === log.newStatus
+    ) {
+      throw new BadRequestException(
+        'An event must change the status or the warehouse',
+      );
     }
 
     return await this.packageLogsRepository.save(log);
   }
 
-  async remove(id: string): Promise<void> {
-    await this.findById(id);
+  async remove(id: string, requester: JWTPayloadInterface): Promise<void> {
+    await this.findById(id, requester);
     await this.packageLogsRepository.delete(id);
   }
 }
