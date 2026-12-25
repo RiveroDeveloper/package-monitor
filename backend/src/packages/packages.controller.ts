@@ -26,29 +26,39 @@ export class PackagesController {
 
   @Get()
   async findAll(@Request() req: UserRequestInterface): Promise<Package[]> {
-    return await this.packagesService.findAll(req.user.sub, req.user.role);
+    return await this.packagesService.findAll(req.user);
   }
 
   @Get(':id')
-  async findById(@Param('id') id: string): Promise<Package> {
-    return await this.packagesService.findById(id);
+  async findById(
+    @Param('id') id: string,
+    @Request() req: UserRequestInterface,
+  ): Promise<Package> {
+    return await this.packagesService.findById(id, req.user);
   }
 
   @Post()
-  async create(@Body() createPackageDto: CreatePackageDto): Promise<Package> {
-    return await this.packagesService.create(createPackageDto);
+  async create(
+    @Body() createPackageDto: CreatePackageDto,
+    @Request() req: UserRequestInterface,
+  ): Promise<Package> {
+    return await this.packagesService.create(createPackageDto, req.user);
   }
 
   @Patch(':id')
   async update(
     @Param('id') id: string,
     @Body() updatePackageDto: UpdatePackageDto,
+    @Request() req: UserRequestInterface,
   ): Promise<Package> {
-    return await this.packagesService.update(id, updatePackageDto);
+    return await this.packagesService.update(id, updatePackageDto, req.user);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string): Promise<void> {
-    return await this.packagesService.remove(id);
+  async remove(
+    @Param('id') id: string,
+    @Request() req: UserRequestInterface,
+  ): Promise<void> {
+    return await this.packagesService.remove(id, req.user);
   }
 }
