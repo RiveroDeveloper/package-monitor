@@ -1,11 +1,13 @@
 # PackTrack — Package Monitoring Dashboard
 
-A **Vue 3** single-page application paired with a **NestJS** backend for real-time package and warehouse monitoring.
+See where every package is, and what is holding it up. A **Vue 3** app with a **NestJS** API.
 
-This repository contains both halves of the project:
+- **Flow**: every warehouse is a conveyor belt and every package a box on it. Only the belts in use between two warehouses roll.
+- **The way of a package**, always forward: check in, send to a city, deliver. While it waits at the warehouse it can be put on hold. A day after delivery it leaves the flow and stays in Packages.
+- **Packages**: search, history and a printed label with a scannable Code 128.
+- **Warehouses**: every box on a rack is a package that is there now.
 
-- **Frontend** — Vue 3 SPA at the repo root (`src/`)
-- **Backend** — NestJS REST API in [`backend/`](./backend/)
+The two halves live in [`frontend/`](./frontend/) and [`backend/`](./backend/).
 
 ## Live demo
 
@@ -18,19 +20,16 @@ Deployed on **Render** (single-container: nginx + NestJS + Vue):
 > `AUTH_DISABLED=false` in the backend and `VITE_AUTH_DISABLED=false` in the
 > frontend build, then redeploy.
 
+If the demo opens and the API does not answer, it runs on sample data in the
+browser and says so ("Demo, sample data"). With accounts enabled this never
+happens: errors are shown as they are.
+
 ## Tech stack (frontend)
 
-- **Vue 3** + Composition API (`<script setup>`)
-- **Vite** — build tool and dev server
-- **TypeScript**
-- **Pinia** — state management (auth-only after Entrega 2)
-- **Vue Router** — client-side routing
-- **Chart.js** — data visualizations (bar and pie charts)
-- **Leaflet** — interactive maps
-- **Tailwind CSS** — utility-first styling
-- **axios** — HTTP client to the NestJS backend
+Vue 3, TypeScript, Vite, Pinia and Vue Router. The map, the racks, the barcode
+and the animations are plain SVG and CSS, without chart, map or UI libraries.
 
-> The backend stack and architecture are documented separately in [`backend/README.md`](./backend/README.md).
+> The backend is documented in [`backend/README.md`](./backend/README.md).
 
 ## Prerequisites
 
@@ -40,37 +39,33 @@ Deployed on **Render** (single-container: nginx + NestJS + Vue):
 
 ## Getting started
 
-You need both halves running for the app to work.
+**Demo**, without accounts and with sample data in its own database:
 
 ```bash
-# Terminal 1 — backend
-cd backend
-npm install
-npm run start:dev          # http://localhost:3000
-
-# Terminal 2 — frontend (project root)
-npm install
-npm run dev                # http://localhost:5173
+cd backend && npm install && npm run build && npm run start:demo   # :3105
+cd frontend && npm install && npm run dev:demo                     # http://localhost:5185
 ```
 
-Open `http://localhost:5173` in a browser. Register a user via the signup form. To get an Admin account, register a normal user first, then promote them with SQL:
+**With accounts:**
 
 ```bash
-sqlite3 backend/database.sqlite \
-  "UPDATE user SET role='Admin' WHERE email='you@example.com';"
+cd backend && npm install && npm run start:dev    # http://localhost:3000
+cd frontend && npm install && npm run dev         # http://localhost:5173
 ```
 
-Log out and log in again so the new JWT carries `role: 'Admin'` and unlocks the Users page and warehouse mutations.
+The first start creates an admin account (see [authentication](./backend/docs/authentication.md#default-admin-account)). Anyone who signs up gets a normal account and only sees their own packages.
 
 ## Environment variables
 
 | Variable | Default | What it does |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:3000/api/` | Base URL the axios client uses for every backend request (must end with `/`) |
+| `VITE_API_BASE_URL` | `http://localhost:3000/api/` | Address of the API (must end with `/`) |
+| `VITE_AUTH_DISABLED` | `false` | `true` skips the login: every visitor is a demo admin |
 
 To override, copy the template and edit:
 
 ```bash
+cd frontend
 cp .env.example .env
 # edit the value, then restart the dev server
 npm run dev
@@ -83,14 +78,11 @@ npm run dev
 | Route | Description | Access |
 |---|---|---|
 | `/` | Home | Public |
-| `/login` | Login | Public |
-| `/signup` | Sign up | Public |
-| `/dashboard` | Overview with charts | Auth |
-| `/packages` | Package list with filters and chart | Auth |
-| `/packages/create` | Create a new package | Auth |
-| `/packages/:id` | Package detail and tracking timeline | Auth |
-| `/warehouses` | Warehouse list with capacity chart and admin CRUD | Auth (Admin for mutations) |
-| `/users` | User management | Admin only |
+| `/login`, `/signup` | Account | Public |
+| `/dashboard`, `/dashboard/:id` | The flow, with a package open | Auth |
+| `/packages`, `/packages/:id` | List with filters, with a package open | Auth |
+| `/warehouses` | Racks and load | Auth (Admin to edit) |
+| `/users` | Accounts and access | Admin |
 
 ## Docker
 
@@ -121,6 +113,8 @@ docker compose logs -f
 > Since we use SQLite (a single file), there is no separate database container — the file is just persisted in a Docker volume mounted into the backend.
 
 ## Other commands
+
+Inside `frontend/`:
 
 ```bash
 # Type-check + production build
