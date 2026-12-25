@@ -1,6 +1,7 @@
 // External imports
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -62,7 +63,15 @@ export class UsersService {
   }
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
-    await this.findById(id);
+    const current = await this.findById(id);
+
+    if (
+      current.role === 'Admin' &&
+      updateUserDto.role === 'User' &&
+      (await this.usersRepository.countBy({ role: 'Admin' })) === 1
+    ) {
+      throw new ConflictException('There must be at least one admin');
+    }
 
     const patch: Partial<User> = { ...updateUserDto };
 
@@ -77,12 +86,24 @@ export class UsersService {
       }
     }
 
-    await this.usersRepository.update(id, patch);
+    // An empty patch would make TypeORM throw
+    if (Object.keys(patch).length > 0) {
+      await this.usersRepository.update(id, patch);
+    }
     return await this.findById(id);
   }
 
   async remove(id: string): Promise<void> {
-    await this.findById(id);
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      relations: { packages: true },
+    });
+    if (!user) throw new NotFoundException(`User ${id} not found`);
+    if (user.packages.length > 0) {
+      throw new ConflictException(
+        `${user.name} still owns ${user.packages.length} package(s)`,
+      );
+    }
     await this.usersRepository.delete(id);
   }
 }
