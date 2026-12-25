@@ -1,110 +1,56 @@
-// External imports
 import { createRouter, createWebHistory } from 'vue-router';
 
-// Internal imports
-import DashboardView from '@/views/home/DashboardView.vue';
-import HomeView from '@/views/home/HomeView.vue';
-import LoginView from '@/views/auth/LoginView.vue';
-import PackagesIndexView from '@/views/packages/PackagesIndexView.vue';
-import PackagesShowView from '@/views/packages/PackagesShowView.vue';
-import AdminPackagesView from '@/views/admin/packages/PackagesAdminView.vue';
-import AdminWarehousesView from '@/views/admin/warehouses/WarehousesAdminView.vue';
-import AdminUsersView from '@/views/admin/users/UsersAdminView.vue';
-import SignUpView from '@/views/auth/SignupView.vue';
-import UsersIndexView from '@/views/users/UsersIndexView.vue';
-import WarehousesIndexView from '@/views/warehouses/WarehousesIndexView.vue';
-import { useAuthStore } from '@/stores/authstore';
+import { whenSessionExpires } from '@/lib/http';
+import { useAuth } from '@/stores/auth';
+import { useFlow } from '@/stores/flow';
+import FlowView from '@/views/FlowView.vue';
+import HomeView from '@/views/HomeView.vue';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title: string;
+    open?: boolean;
+    admin?: boolean;
+  }
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior: (to, from, saved) => (to.matched[0] === from.matched[0] ? undefined : (saved ?? { top: 0 })),
   routes: [
-    { path: '/', name: 'home', component: HomeView, meta: { title: 'Home' } },
-
-    {
-      path: '/login',
-      name: 'login',
-      component: LoginView,
-      meta: { title: 'Sign In', guestOnly: true },
-    },
-    {
-      path: '/signup',
-      name: 'signup',
-      component: SignUpView,
-      meta: { title: 'Sign Up', guestOnly: true },
-    },
-
-    {
-      path: '/dashboard',
-      name: 'dashboard',
-      component: DashboardView,
-      meta: { title: 'Dashboard', requiresAuth: true },
-    },
-
-    {
-      path: '/packages',
-      name: 'packages',
-      component: PackagesIndexView,
-      meta: { title: 'Packages', requiresAuth: true },
-    },
-    {
-      path: '/packages/:id',
-      name: 'packages.show',
-      component: PackagesShowView,
-      meta: { title: 'Package Details', requiresAuth: true },
-    },
-
-    {
-      path: '/warehouses',
-      name: 'warehouses',
-      component: WarehousesIndexView,
-      meta: { title: 'Warehouses', requiresAuth: true },
-    },
-    {
-      path: '/users',
-      name: 'users',
-      component: UsersIndexView,
-      meta: { title: 'Users', requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/packages',
-      name: 'admin.packages',
-      component: AdminPackagesView,
-      meta: { title: 'Admin Packages', requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/warehouses',
-      name: 'admin.warehouses',
-      component: AdminWarehousesView,
-      meta: { title: 'Admin Warehouses', requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/users',
-      name: 'admin.users',
-      component: AdminUsersView,
-      meta: { title: 'Admin Users', requiresAuth: true, requiresAdmin: true },
-    },
+    { path: '/', name: 'home', component: HomeView, meta: { title: '', open: true } },
+    { path: '/login', name: 'login', component: () => import('@/views/AccountView.vue'), meta: { title: 'Sign in', open: true } },
+    { path: '/signup', name: 'signup', component: () => import('@/views/AccountView.vue'), meta: { title: 'Create account', open: true } },
+    { path: '/dashboard/:id?', name: 'flow', component: FlowView, meta: { title: 'Flow' } },
+    { path: '/packages/:id?', name: 'packages', component: () => import('@/views/PackagesView.vue'), meta: { title: 'Packages' } },
+    { path: '/warehouses', name: 'warehouses', component: () => import('@/views/WarehousesView.vue'), meta: { title: 'Warehouses' } },
+    { path: '/users', name: 'users', component: () => import('@/views/UsersView.vue'), meta: { title: 'Users', admin: true } },
+    // addresses from the previous version
+    { path: '/admin/:section(packages|warehouses|users)', redirect: (to) => `/${String(to.params.section)}` },
+    { path: '/:rest(.*)*', name: 'missing', component: () => import('@/views/MissingView.vue'), meta: { title: 'Page not found', open: true } },
   ],
 });
 
 router.beforeEach(async (to) => {
-  const authStore = useAuthStore();
+  const auth = useAuth();
+  // without an answer the page still opens, and says what happened
+  await auth.restore().catch(() => {});
 
-  // If the auth store has a token but no hydrated user yet, try to hydrate.
-  if (authStore.token && !authStore.currentUser) {
-    await authStore.loadCurrentUser();
-  }
+  if (['login', 'signup'].includes(String(to.name)) && auth.user) return { name: 'flow' };
+  if (!to.meta.open && !auth.user) return { name: 'login', query: { redirect: to.fullPath } };
+  if (to.meta.admin && !auth.isAdmin) return { name: 'flow' };
+});
 
-  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    return { name: 'login', query: { redirect: to.fullPath } };
-  }
+router.afterEach((to) => {
+  document.title = to.meta.title ? `${to.meta.title} | PackTrack` : 'PackTrack';
+});
 
-  if (to.meta.guestOnly && authStore.isAuthenticated) {
-    return { name: 'dashboard' };
-  }
-
-  if (to.meta.requiresAdmin && !authStore.isAdmin) {
-    return { name: 'dashboard' };
-  }
+whenSessionExpires(() => {
+  const auth = useAuth();
+  const signedIn = !!auth.user;
+  auth.leave();
+  useFlow().clear();
+  if (signedIn) void router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } });
 });
 
 export default router;
