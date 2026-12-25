@@ -12,16 +12,12 @@
     "lint": "run-s lint:*",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/",
+    "dev:demo": "vite --mode demo --port 5185 --strictPort"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.1.18",
-    "@types/leaflet": "^1.9.21",
-    "axios": "^1.15.2",
-    "chart.js": "^4.5.1",
-    "leaflet": "^1.9.4",
+    "@fontsource-variable/archivo": "^5.3.1",
     "pinia": "^3.0.4",
-    "tailwindcss": "^4.1.18",
     "vue": "^3.5.27",
     "vue-router": "^5.0.1"
   },
@@ -41,7 +37,6 @@
     "prettier": "3.8.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.1",
-    "vite-plugin-vue-devtools": "^8.0.5",
     "vue-tsc": "^3.2.4"
   },
   "engines": {
