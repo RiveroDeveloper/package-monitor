@@ -1,4 +1,7 @@
+import './env';
+
 // External imports
+import { DataSource } from 'typeorm';
 import { NestFactory, Reflector } from '@nestjs/core';
 import {
   ClassSerializerInterceptor,
@@ -9,6 +12,8 @@ import {
 
 // Internal imports
 import { AppModule } from './app.module';
+import { seedDemoData } from './demo/seed-demo';
+import { countPackages } from './warehouses/warehouse-load';
 import { UsersService } from './users/users.service';
 
 const DEFAULT_CORS_ORIGINS = [
@@ -45,10 +50,7 @@ async function seedDefaultAdmin(app: INestApplication): Promise<void> {
     role: 'Admin',
   });
 
-  Logger.log(
-    `Seeded default admin account: ${email}`,
-    'Bootstrap',
-  );
+  Logger.log(`Seeded default admin account: ${email}`, 'Bootstrap');
 }
 
 async function bootstrap() {
@@ -75,6 +77,8 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
 
   await seedDefaultAdmin(app);
+  await seedDemoData(app);
+  await countPackages(app.get(DataSource).manager);
 
   await app.listen(process.env.PORT ?? 3000);
 }
